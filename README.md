@@ -2,6 +2,14 @@
 
 Static badminton coaching website built with Node/Tailwind and served by Nginx in Docker.
 
+## Static releases
+
+The Website workflow builds and checks the generated website on pull requests, main pushes and manual runs. Pushing a vX.Y.Z Git tag also publishes a GitHub Release with static.tar.gz, manifest.json and SHA256SUMS.
+
+The archive contains only index.html, sitemap.xml, pages and assets. The manifest records the source commit, tag, output name and archive SHA256. Use a new tag for each release; do not overwrite existing release assets.
+
+The Docker, Watchtower and k3s guides below describe alternative packaging and hosting options.
+
 ## Local Build
 
 ```bash
