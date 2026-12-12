@@ -1,0 +1,16 @@
+name: Website
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  website:
+    permissions:
+      contents: write
+    uses: wingsum93/static-web-infra/.github/workflows/build-static.yml@ee7616925770d86d96d6813e4427e5245e77d312
+    with:
+      output: public
+      public_files: index.html sitemap.xml pages assets
