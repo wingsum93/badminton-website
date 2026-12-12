@@ -1,0 +1,84 @@
+# Vendored from wingsum93/static-web-infra at ee7616925770d86d96d6813e4427e5245e77d312.
+# Public repositories cannot call a private repository's reusable workflow.
+name: Build static website
+on:
+  workflow_call:
+    inputs:
+      output:
+        type: string
+        required: true
+      public_files:
+        description: Optional space-separated public paths to collect after the build
+        type: string
+        default: ''
+      node:
+        type: string
+        default: '22'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node }}
+          cache: npm
+      - run: |
+          npm ci
+          npm run lint --if-present
+          npm run typecheck --if-present
+          npm test --if-present
+          npm run check --if-present
+          npm run build
+      - name: Package site
+        env:
+          OUTPUT: ${{ inputs.output }}
+          PUBLIC_FILES: ${{ inputs.public_files }}
+        run: |
+          if [[ -n "$PUBLIC_FILES" ]]; then
+            dir=$(mktemp -d)
+            read -ra files <<< "$PUBLIC_FILES"
+            for file in "${files[@]}"; do
+              [[ "$file" =~ ^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$ ]]
+              cp -R -- "$file" "$dir/"
+            done
+          else
+            dir=$(realpath -e -- "$OUTPUT")
+            [[ "$dir" == "$GITHUB_WORKSPACE/"* ]]
+          fi
+          test -s "$dir/index.html"
+          tar -czf "$RUNNER_TEMP/static.tar.gz" -C "$dir" .
+          cd "$RUNNER_TEMP"
+          sha256sum static.tar.gz > SHA256SUMS
+          jq -n --arg repository "$GITHUB_REPOSITORY" --arg tag "$GITHUB_REF_NAME" \
+            --arg commit "$GITHUB_SHA" --arg output "$OUTPUT" --arg sha256 "$(cut -d' ' -f1 SHA256SUMS)" \
+            '{$repository,$tag,$commit,$output,$sha256}' > manifest.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: static-site
+          path: |
+            ${{ runner.temp }}/static.tar.gz
+            ${{ runner.temp }}/SHA256SUMS
+            ${{ runner.temp }}/manifest.json
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: static-site
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --generate-notes static.tar.gz SHA256SUMS manifest.json
